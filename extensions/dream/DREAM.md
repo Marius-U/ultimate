@@ -8,9 +8,12 @@ The user decides each proposal with @ultimate; approved ones become ordinary bra
 itself.
 
 A dream is ordinary work: one branch, its answer, the user's decisions, ordinary branches for what they approve. There
-is no session to track. Dream's actions, called with codemode `tools.action({extension: 'dream', action: name, args})`: `prepare
-{chapter, learned, handoff}` and `stats` (tool numbers from the trace, no model). `stats` counts tool calls over the
-whole retained trace: about the last 7 days, or the newest 200,000 calls, whichever ends first. `debug trace` and
+is no session to track. Dream's actions, called with codemode `tools.action({extension: 'dream', action: name, args})`:
+`prepare {chapter, learned, handoff}` (once, on `dream.ready`; again replaces the card), `stats` (tool numbers from the
+trace, no model), `chapters` (the known chapter names), `start` (starts the dream; only during a hands-off goal, as
+below), `park {handoff}` (keeps your handoff with the open dream ask; refused when no ask is open — write it and wait
+instead), `ready`/`asleep`/`dismiss`/`later`/`skip`/`switch {chapter}` are user-only (the Fall asleep card and the ask's
+buttons), and you never call them. `stats` counts tool calls over the whole retained trace: about the last 7 days, or the newest 200,000 calls, whichever ends first. `debug trace` and
 `ultimate.trace` return at most 1000 rows per call (100 by default for `ultimate.trace`, 50 for `debug trace`, and
 `debug trace` cuts its text at about 160 rows), so pass `since`/`until` to read earlier windows across a busy project.
 Reduce trace rows and `stats` to the fields and failures you need before `store()`: it refuses values over 262,144

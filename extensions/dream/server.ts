@@ -15,6 +15,7 @@ import {
   readChapters,
 } from '../../lib/chapters.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
+import type { ExtensionInfo } from '../../shared/protocol.ts'
 import { CloudApi } from '../cloud/api.ts'
 import { hold, release } from '../../lib/harness-hold.ts'
 import { Standing, Started as StandingStarted } from '../subagents/api.ts'
@@ -88,6 +89,15 @@ export async function branched(
 
 const LEARNED_LINES = 3
 const SCRIPT_ERROR = 'Script error:'
+
+export const modelCallableTools = (extensions: ExtensionInfo[]) =>
+  extensions
+    .filter((item) => item.enabled)
+    .flatMap((item) =>
+      (item.server?.tools ?? []).flatMap((tool) =>
+        tool.callers?.includes('model') === false ? [] : [tool.name],
+      ),
+    )
 const LINE_CHARS = 200
 export const HANDOFF_CHARS = 12_000
 
@@ -459,13 +469,7 @@ export const actions = {
     return prepared
   }),
   stats: implementAction(StatsAction, (_args, { host }) =>
-    toolStats(
-      host.chapter.trace,
-      host
-        .extensions()
-        .filter((item) => item.enabled)
-        .flatMap((item) => item.server?.tools.map((tool) => tool.name) ?? []),
-    ),
+    toolStats(host.chapter.trace, modelCallableTools(host.extensions())),
   ),
 }
 

@@ -22,7 +22,14 @@ import { SubmitAfter, submitAfter } from '../../conversations/submit.ts'
 import automations, { actions as automationActions, Automations } from '../../automations/server.ts'
 import { Hold } from '../../automations/api.ts'
 import { DreamApi } from '../api.ts'
-import dream, { actions, branched, Next, toolStats, userActions } from '../server.ts'
+import dream, {
+  actions,
+  branched,
+  modelCallableTools,
+  Next,
+  toolStats,
+  userActions,
+} from '../server.ts'
 import { buildSeed } from '../seed.ts'
 import {
   AUTOMATION_NAME,
@@ -521,6 +528,49 @@ it('marks the branch as the dream when its call is a retry after an errored repl
     requested,
     at: 1904,
   })
+})
+
+it('lists only model-callable tools of enabled extensions for stats', () => {
+  expect(
+    modelCallableTools([
+      {
+        name: 'asker',
+        enabled: true,
+        source: 'builtin',
+        layer: 'default',
+        path: '',
+        actions: [],
+        events: [],
+        facets: { server: true, web: false },
+        server: {
+          tools: [
+            { name: 'ask', description: '', callers: ['model'] },
+            { name: 'tell', description: '', callers: ['tools'] },
+            { name: 'read', description: '' },
+          ],
+          sections: [],
+          hooks: 0,
+          docs: [],
+        },
+      },
+      {
+        name: 'off',
+        enabled: false,
+        source: 'builtin',
+        layer: 'default',
+        path: '',
+        actions: [],
+        events: [],
+        facets: { server: true, web: false },
+        server: {
+          tools: [{ name: 'never', description: '' }],
+          sections: [],
+          hooks: 0,
+          docs: [],
+        },
+      },
+    ]),
+  ).toEqual(['ask', 'read'])
 })
 
 it('reads tool numbers from the trace, with unused tools and frequent errors', async () => {

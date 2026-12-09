@@ -98,7 +98,7 @@ export interface ExtensionInfo {
   facets: { server: boolean; web: boolean }
   server?: {
     loadedAt?: string
-    tools: { name: string; description: string }[]
+    tools: { name: string; description: string; callers?: ('model' | 'tools')[] }[]
     sections: string[]
     hooks: number
     docs: string[]
