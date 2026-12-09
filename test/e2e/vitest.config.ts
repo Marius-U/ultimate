@@ -6,6 +6,9 @@ export default defineConfig({
     setupFiles: ['test/setup.ts'],
     include: ['test/e2e/**/*.test.ts', 'extensions/*/test/e2e/**/*.test.ts'],
     testTimeout: 60_000,
+    // Hooks boot a server, which under a loaded multi-worker run takes as long as the tests; the 10 s default made
+    // bash-interrupt's beforeAll fail there and its afterAll then failed on the missing server.
+    hookTimeout: 60_000,
     maxWorkers: 8,
     // Like vite.config.ts: under an agent Vitest's minimal reporter is silent for passing files.
     reporters: ['default'],
