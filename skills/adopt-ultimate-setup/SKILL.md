@@ -53,7 +53,8 @@ commands or people may survive.
   login (⌘K → **Claude Code setup…** shows it), as its own family like `lead` rather than `default`,
   which would move every conversation of the project; otherwise offer the strongest model they have, or skip the overlay.
 - **Lander.** `checks` are the project's own check and test commands, found in its manifests and CI, in order (an
-  array runs as a concurrent group), each with a `timeout`. Add `push` only after the owner says yes, naming the
+  array runs as a concurrent group), each with a `timeout`. A check that can stay silent for more than about 2 minutes
+  prints a heartbeat line (e.g. every 60 s), or the lander kills it as hung. Add `push` only after the owner says yes, naming the
   remote.
 - **Worktree setup.** Follow "Worktree setup" in `skills/integrate-ultimate/SKILL.md` (lockfile install, `.env`,
   database, dev port) and prove it in a scratch worktree as it describes.

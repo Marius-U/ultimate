@@ -83,7 +83,9 @@ Worker reports and submissions state divergence from the task as given (agreemen
   chosen): `"lander": { "checks": [...], "push": "origin" }` lists the project's own check commands in order (an array
   runs as a concurrent group) and the remote to push to; push only with the owner's consent. The lander's checkout
   runs the worktree setup below first. The lander runs no model: a conflict or a failing check goes back to the
-  submitting branch, which fixes it and submits again. Details: `extensions/workspaces/README.md`.
+  submitting branch, which fixes it and submits again. A check that can print nothing for more than about 2 minutes (a
+  long suite, a slow build) should print a heartbeat line every 60 s or so, or the lander kills it as hung. Details:
+  `extensions/workspaces/README.md`.
 
 ## Worktree setup
 
