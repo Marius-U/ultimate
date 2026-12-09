@@ -6,7 +6,9 @@ import {
   ROOT_CONVERSATION_ID,
 } from '@earendil-works/pi-durable'
 import { BACKGROUND_CONTEXT as context } from '@earendil-works/chord/context'
-import { arr, lit, obj, opt, str, union, unknown } from '@earendil-works/pi-schema'
+import { arr, obj, opt, str, unknown, unsafe } from '@earendil-works/pi-schema'
+import type { JsonValue } from '@earendil-works/chord/json'
+import { strEnum } from '../../lib/schema.ts'
 import type { ExtensionHost } from '../../server/extensions.ts'
 import { implementAction } from '../../lib/actions.ts'
 import { safeToRerun } from '../../lib/replay.ts'
@@ -76,6 +78,8 @@ export const actions = {
   }),
 }
 
+const json = () => unsafe<JsonValue>(unknown())
+
 export default function pageAgentExtension(host: ExtensionHost) {
   return defineExtension({
     name: 'page-agent',
@@ -86,25 +90,21 @@ export default function pageAgentExtension(host: ExtensionHost) {
         callers: ['model'],
         description:
           "Drive the user's own Ultimate page through its ui-sdk agent bridge: `snapshot` lists the controls on screen with their state, `query` finds controls by label or row text (`text`, optional `within` a list, `kind`), `act` runs steps in order as the agent ([{ref, action, args?}], ref is a label or a ref from query, like {ref: 'System', action: 'press'} to switch surface). Each change is recorded as made by an agent. Say in one short line what you are about to do before calling it.",
-        parameters: union([
-          obj({ op: lit('snapshot') }),
-          obj({
-            op: lit('query'),
-            text: opt(str()),
-            within: opt(str()),
-            kind: opt(str()),
-          }),
-          obj({
-            op: lit('act'),
-            steps: arr(
+        parameters: obj({
+          op: strEnum(['snapshot', 'query', 'act']),
+          text: opt(str()),
+          within: opt(str()),
+          kind: opt(str()),
+          steps: opt(
+            arr(
               obj({
                 ref: str({ minLength: 1 }),
                 action: str({ minLength: 1 }),
-                args: opt(arr(unknown())),
+                args: opt(arr(json())),
               }),
             ),
-          }),
-        ]),
+          ),
+        }),
         ...safeToRerun(
           'The request is recorded once per tool call; a rerun finds it or its answer.',
         ),
@@ -140,7 +140,14 @@ export default function pageAgentExtension(host: ExtensionHost) {
               ],
             }
           }
-          const { op, ...input } = args as { op: 'snapshot' | 'query' | 'act' }
+          const { op, ...input } = args as {
+            op: 'snapshot' | 'query' | 'act'
+            steps?: { ref: string; action: string; args?: JsonValue[] }[]
+          }
+          if (op === 'act' && !input.steps?.length)
+            throw new Error(
+              'act needs steps: [{ref, action, args?}] with refs from snapshot or query',
+            )
           const page = await host.want(PageAgentPages)?.pageFor(api.conversationId, ctx)
           await api.commit(async (tx) => {
             const doc = await tx.doc(Calls, ROOT_CONVERSATION_ID)

@@ -146,7 +146,7 @@ export default (host) => {
     return state
   })
   host.resource(key, () => { throw new Error('resource factory called twice') })
-  const tool = { name: 'duplicate', description: 'Test tool', execute: async () => ({}) }
+  const tool = { name: 'duplicate', description: 'Test tool', parameters: { type: 'object', properties: {} }, execute: async () => ({}) }
   return { name: 'shared-opener', tools: ${invalid ? '[tool, tool]' : '[]'} }
 }
 export const actions = {

@@ -106,11 +106,19 @@ function saveTool(host: ExtensionHost) {
     ),
     description:
       'Save a candidate walkthrough {steps:[{say,do?,expect?}], report?} by visible labels, then verify it with the browser call the result names; only a passing replay is shown. {found:false,stuck} reports to the branch that you cannot use the feature. report: anything else that does not work; it goes to the branch to fix and ends this recording with nothing shown.',
-    parameters: union([
-      obj({ steps, report: opt(text()) }),
-      obj({ found: lit(false), stuck: text(), steps: opt(steps) }),
-    ]),
+    parameters: obj({
+      steps: opt(steps),
+      report: opt(text()),
+      found: opt(lit(false)),
+      stuck: opt(text()),
+    }),
     async execute(result, api, ctx) {
+      if (result.found === undefined && !result.report && !result.steps)
+        throw new Error(
+          'Save a walkthrough ({steps: [...]}), report what does not work ({report}), or that you cannot use the feature ({found: false, stuck}).',
+        )
+      if (result.found === false && !result.stuck)
+        throw new Error('stuck is required with found: false: what stops the recording.')
       for (const step of result.steps ?? []) {
         const target = step.do && 'label' in step.do ? step.do : undefined
         if (
@@ -123,7 +131,7 @@ function saveTool(host: ExtensionHost) {
           )
       }
       const verify = api.callId
-      const report = 'found' in result ? result.stuck : result.report
+      const report = result.found === false ? result.stuck : result.report
       const { conversation, message } = await api.commit(async (tx) => {
         const claim = await tx.doc(SaveTarget, api.conversationId)
         if (!claim.target) throw new Error('Only the active ShowMe recorder may save; stop here.')

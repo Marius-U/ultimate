@@ -46,6 +46,16 @@ import type { Device, UiSource } from '../shared/events.ts'
 import { inProcess, isMissing, meansNone } from '../lib/errors.shared.ts'
 import { closeOnWatchError } from '../lib/watch.ts'
 
+const isJsonSchemaObject = (tool: { parameters?: unknown }) => {
+  const { parameters } = tool
+  if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters))
+    return false
+  if ('type' in parameters && parameters.type === 'object') return true
+  return ['properties', 'anyOf', 'allOf', 'oneOf', 'not', 'if', '$ref', 'const', 'enum'].some(
+    (keyword) => keyword in parameters,
+  )
+}
+
 export type ExtensionHost = Pick<
   PreparedHost,
   | 'ultimateRoot'
@@ -751,6 +761,13 @@ export async function loadExtensions(
               ? await module.secrets(facetHost)
               : (module.secrets ?? []),
           )
+          const badParameterTools = (extension.tools ?? [])
+            .filter((tool) => !isJsonSchemaObject(tool as { parameters?: unknown }))
+            .map((tool) => tool.name)
+          if (badParameterTools.length)
+            throw new Error(
+              `tool parameters must be a JSON Schema object schema: ${badParameterTools.join(', ')}; a bare property map or undefined is a provider 400`,
+            )
           const sameLayerToolConflicts = host.registry
             .snapshot()
             .tools()
