@@ -2,9 +2,13 @@ Runs an agent's tests as a durable background run and delivers the result as its
 
 ## The `test` tool
 
-`test { command, wait? }` takes one test command (`pnpm|npm|yarn|bun test`, `test:*`, `run test[:*]`, `vitest`, `vp test`, `node --test`, `node scripts/test.ts`, `pytest` and `python|python3|<path to interpreter> -m pytest`), optionally behind `timeout`/`env`-style wrappers or `VAR=x`
-assignments, with no `&&`, `;`, pipes, redirects or substitutions; anything else is refused with what to do instead. It starts a
-`tester.run` task on the root, which runs the command in the caller's working directory in its own process group
+`test { command, wait? }` takes one test command (`pnpm|npm|yarn|bun test`, `test:*`, `run test[:*]`, `vitest`,
+`vp test`, `node --test`, `node scripts/test.ts`, `pytest` and
+`python|python3|<path to interpreter> -m pytest`), optionally behind `timeout`/`env`-style wrappers or `VAR=x`
+assignments, with no `&&`, `;`, pipes, redirects or substitutions; anything else is refused with what to do instead. One
+`cd <dir> && ` in front is accepted when `<dir>` is the top of a Git checkout inside the project folder or the caller's
+working directory, such as a nested repository the project ignores; the command then runs and is keyed there. It starts a
+`tester.run` task on the root, which runs the command in the caller's working directory (or that checkout) in its own process group
 (pid files in `<home>/tester/`, swept on open) and writes its output to `<home>/tester/<run>.log`. A restart reruns
 the command; each waiting conversation still gets the result exactly once.
 
