@@ -12,7 +12,8 @@ import type { ActionContext } from '../../../server/actions.ts'
 import type { ExtensionHost } from '../../../server/extensions.ts'
 import { context } from '../../../server/harness.ts'
 import { temp } from '../../../test/helpers.ts'
-import { testCommand } from '../matcher.ts'
+import { testCommand, pytestCommand } from '../matcher.ts'
+import { describeCounts, pytestSummary } from '../pytest.ts'
 import tester, { actions } from '../server.ts'
 
 it('matches test runners wherever they run in a command, alone only as one plain command', () => {
@@ -30,6 +31,12 @@ it('matches test runners wherever they run in a command, alone only as one plain
     'vp test',
     'node --test a.mjs',
     'node scripts/test.ts affected',
+    'pytest',
+    'pytest -q tests/',
+    'python -m pytest',
+    'python3 -m pytest -x tests/test_x.py',
+    '.venv/bin/python -m pytest -q tests/',
+    'timeout 600 pytest',
     'CI=1 timeout 600 pnpm test',
     'pnpm vitest run',
     'pnpm exec vitest run x.test.ts',
@@ -71,8 +78,37 @@ it('matches test runners wherever they run in a command, alone only as one plain
     'npm run build',
     'pnpm vite build',
     'node server.ts',
+    'python -m pipeline run',
+    'python -m http.server',
+    'python -m pip install pytest',
+    'python script.py',
   ])
     expect(testCommand(command)).toBeUndefined()
+})
+
+it('reads a pytest summary line, and names its counts', () => {
+  const counts = (line: string) => pytestSummary(line)
+  expect(counts('2 failed, 3 passed, 1 skipped in 0.12s')).toEqual({
+    passed: 3,
+    failed: 2,
+    errors: 0,
+    skipped: 1,
+  })
+  expect(counts('===== 1 error, 4 passed, 2 warnings in 3.45s =====')).toEqual({
+    passed: 4,
+    failed: 0,
+    errors: 1,
+    skipped: 0,
+  })
+  expect(counts('no tests ran in 0.03s')).toEqual({ passed: 0, failed: 0, errors: 0, skipped: 0 })
+  expect(counts('FAILED tests/test_a.py::test_one - AssertionError: nope')).toBeUndefined()
+  expect(counts('tests/test_a.py .')).toBeUndefined()
+  expect(describeCounts({ passed: 3, failed: 2, errors: 1, skipped: 1 })).toBe(
+    '2 failed, 1 error, 3 passed, 1 skipped',
+  )
+  expect(describeCounts({ passed: 0, failed: 0, errors: 0, skipped: 0 })).toBe('no tests ran')
+  expect(pytestCommand('.venv/bin/python -m pytest -q tests/')).toBe(true)
+  expect(pytestCommand('python -m pipeline run')).toBe(false)
 })
 
 it('refuses a test command in bash, and runs it with testReason, logging the reason for the overrides action', async () => {

@@ -31,7 +31,8 @@ import { PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Profile } from '../subagents/api.ts'
 import { CheckCache } from '../workspaces/api.ts'
-import { testCommand } from './matcher.ts'
+import { pytestCommand, testCommand } from './matcher.ts'
+import { describeCounts, pytestSummary } from './pytest.ts'
 import { OverridesAction, TestResultEntry } from './refs.ts'
 import type { Override, TestResult as Result } from './refs.ts'
 
@@ -291,6 +292,7 @@ export default function tester(
     cwd: string,
     signal: AbortSignal,
     idleMs: number,
+    pytest: boolean,
   ): Promise<Omit<Result, 'ms' | 'note'> & { notes: (string | undefined)[] }> {
     const log = logOf(run)
     const idle = new AbortController()
@@ -302,6 +304,7 @@ export default function tester(
     let tail = ''
     let partial = ''
     const failed = new Set<string>()
+    let counts: ReturnType<typeof pytestSummary>
     let exitCode = 1
     const again = existsSync(log)
       ? 'Ultimate restarted during the run; the command ran again from the start.'
@@ -320,6 +323,11 @@ export default function tester(
         for (const line of lines) {
           const plain = stripVTControlCharacters(line).trim()
           if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
+          if (!pytest) continue
+          const failedLine = /^(?:FAILED|ERROR) (.+)/.exec(plain)
+          if (failedLine) failed.add(plain.slice(0, 300))
+          const counted = pytestSummary(plain)
+          if (counted) counts = counted
         }
       }
       silent()
@@ -357,7 +365,7 @@ export default function tester(
       log,
       failed: [...failed].slice(0, 20),
       tail: logFailed ? `${lastLines}\n${logFailed}`.trim() : lastLines,
-      notes: [again, stalled, logFailed],
+      notes: [again, stalled, logFailed, counts && `pytest: ${describeCounts(counts)}`],
     }
   }
 
@@ -438,6 +446,7 @@ export default function tester(
           input.cwd,
           runtime.signal,
           (typeof idleTimeout === 'number' ? idleTimeout : defaultIdleTimeoutSeconds) * 1000,
+          pytestCommand(input.command),
         )
         const result: Result = { ...measured, ms: Date.now() - task.startedAt! }
         const after =
@@ -538,7 +547,7 @@ export default function tester(
   const testTool = defineTool({
     name: 'test',
     description:
-      "Run a test command (pnpm test, vitest, node --test, …) in your working directory as a durable background run. It returns at once; the result (pass or fail, exit code, log, failing tests, the log's last lines) arrives as your next input, so keep working or end your turn. An identical request while one runs joins it, and a pass of the same files is reused without running. wait: true blocks until the run ends or a steering message arrives; the result still comes as the input. Anything other than a test command goes to bash.",
+      "Run a test command (pnpm test, vitest, pytest, node --test, …) in your working directory as a durable background run. It returns at once; the result (pass or fail, exit code, log, failing tests, the log's last lines) arrives as your next input, so keep working or end your turn. An identical request while one runs joins it, and a pass of the same files is reused without running. wait: true blocks until the run ends or a steering message arrives; the result still comes as the input. Anything other than a test command goes to bash.",
     parameters: obj({
       command: str({ description: 'The test command, as you would type it in bash' }),
       wait: opt(bool({ description: 'Block until the run ends or a steering message arrives' })),
@@ -547,7 +556,7 @@ export default function tester(
       const asked = testCommand(raw.trim())
       if (!asked)
         throw new Error(
-          `\`test\` runs only test commands (pnpm test, vitest, vp test, node --test, node scripts/test.ts); run \`${raw.trim()}\` with bash.`,
+          `\`test\` runs only test commands (pnpm test, vitest, vp test, pytest, python -m pytest, node --test, node scripts/test.ts); run \`${raw.trim()}\` with bash.`,
         )
       if (!asked.alone) throw new Error(notAlone)
       if (!api.env) throw new Error('No execution environment is configured')
