@@ -43,18 +43,7 @@ function operands(manager: string, args: readonly string[]) {
 
 const isTestScript = (name = '') => name === 'test' || name.startsWith('test:')
 
-const isPytest = (name: string) => /(^|\/)pytest$/.test(name)
-const isPython = (name: string) => /(^|\/)python(\d+(\.\d+)?)?$/.test(name)
-
-function pytestProgram([name = '', ...args]: readonly string[]): boolean {
-  if (isPytest(name)) return true
-  if (!isPython(name)) return false
-  const module = args.indexOf('-m')
-  return args[module + 1] === 'pytest'
-}
-
 function runsTests([name = '', ...args]: readonly string[]): boolean {
-  if (pytestProgram([name, ...args])) return true
   if (packageManagers.has(name)) {
     const [sub, script] = operands(name, args)
     if (!sub) return false
@@ -153,12 +142,4 @@ export function testCommand(
       plain(found, source),
     ...(dir === undefined ? {} : { dir }),
   }
-}
-
-export function pytestCommand(source: string): boolean {
-  const script = parse(source)
-  return (
-    !script.errors?.length &&
-    script.commands.flatMap(commands).some((command) => pytestProgram(program(command)))
-  )
 }

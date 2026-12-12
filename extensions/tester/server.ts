@@ -20,6 +20,7 @@ import { createBashTool } from '@earendil-works/pi-durable/tools'
 import { implementAction } from '../../lib/actions.ts'
 import { exec } from '../../lib/exec.ts'
 import { formatAgo, formatDuration } from '../../lib/format.shared.ts'
+import { contains, git } from '../../lib/git.ts'
 import { logTail } from '../../lib/log-tail.ts'
 import { runGroup, sweepPidFiles } from '../../lib/process-group.ts'
 import { watchSteer } from '../../lib/steer.ts'
@@ -29,8 +30,8 @@ import { checkpointEvery } from '../../shared/checkpoint.ts'
 import { PendingWork } from '../coding-tools/api.ts'
 import { ConversationsApi } from '../conversations/api.ts'
 import { Profile } from '../subagents/api.ts'
-import { pytestCommand, testCommand } from './matcher.ts'
-import { describeCounts, pytestSummary } from './pytest.ts'
+import { CheckCache } from '../workspaces/api.ts'
+import { testCommand } from './matcher.ts'
 import { OverridesAction, TestResultEntry } from './refs.ts'
 import type { Override, TestResult as Result } from './refs.ts'
 
@@ -132,6 +133,26 @@ async function checkoutIn(dir: string, roots: string[]) {
   )
 }
 
+const cacheKey = (tree: string, prefix: string, command: string, node = process.version) =>
+  createHash('sha256')
+    .update(JSON.stringify([tree, prefix, command, node]))
+    .digest('hex')
+
+const lastLine = (text: string) =>
+  stripVTControlCharacters(text)
+    .split('\n')
+    .findLast((line) => line.trim())
+    ?.trim()
+    .slice(0, 200)
+
+async function cleanHead(cwd: string, signal?: AbortSignal) {
+  if (await git({ cwd, signal }, 'status', '--porcelain')) return undefined
+  const [commit, tree, prefix = ''] = (
+    await git({ cwd, signal }, 'rev-parse', 'HEAD', 'HEAD^{tree}', '--show-prefix')
+  ).split('\n')
+  return { commit, tree, prefix }
+}
+
 async function snapshot(cwd: string) {
   const index = join(tmpdir(), `ultimate-tester-${randomUUID()}.index`)
   const env = {
@@ -142,14 +163,14 @@ async function snapshot(cwd: string) {
     GIT_COMMITTER_NAME: 'Ultimate tester',
     GIT_COMMITTER_EMAIL: 'tester@ultimate.invalid',
   }
-  const git = async (...args: string[]) =>
+  const runGit = async (...args: string[]) =>
     (await exec('git', args, { cwd, env, timeout: 30000, maxBuffer: 1024 * 1024 })).stdout.trim()
   try {
-    await git('read-tree', 'HEAD')
-    await git('add', '-A')
-    const tree = await git('write-tree')
-    const commit = await git('commit-tree', tree, '-p', 'HEAD', '-m', 'Ultimate tester snapshot')
-    return { tree, commit, prefix: await git('rev-parse', '--show-prefix') }
+    await runGit('read-tree', 'HEAD')
+    await runGit('add', '-A')
+    const tree = await runGit('write-tree')
+    const commit = await runGit('commit-tree', tree, '-p', 'HEAD', '-m', 'Ultimate tester snapshot')
+    return { tree, commit, prefix: await runGit('rev-parse', '--show-prefix') }
   } finally {
     await rm(index, { force: true })
   }
@@ -196,9 +217,56 @@ const content = (result: Result) => {
 export default function tester(
   host: Pick<
     ExtensionHost,
-    'harness' | 'home' | 'need' | 'notice' | 'onOpen' | 'projectRoot' | 'projectSettings'
+    | 'harness'
+    | 'home'
+    | 'implement'
+    | 'need'
+    | 'notice'
+    | 'onOpen'
+    | 'projectRoot'
+    | 'projectSettings'
   >,
 ) {
+  host.implement(CheckCache, {
+    async lookup(cwd, command, base, ctx) {
+      const head = await cleanHead(cwd, ctx.abortSignal)
+      if (!head) return undefined
+      const key = cacheKey(head.tree, head.prefix, command.trim())
+      const passes = (await host.harness().snapshot(Cache, ROOT_CONVERSATION_ID, ctx))?.passes ?? []
+      for (let index = passes.length - 1; index >= 0; index--) {
+        const pass = passes[index]
+        if (pass.key !== key) continue
+        if (!(await contains(cwd, base, pass.commit, ctx.abortSignal))) continue
+        const summary = lastLine(pass.tail)
+        return { at: pass.at, ...(summary ? { summary } : {}) }
+      }
+      return undefined
+    },
+    async record(cwd, command, result, ctx) {
+      const head = await cleanHead(cwd, ctx.abortSignal)
+      if (!head || head.commit !== result.expectedHead) return
+      const trimmed = command.trim()
+      const node = process.version
+      const key = cacheKey(head.tree, head.prefix, trimmed, node)
+      await host.harness().commit(async (tx) => {
+        const cache = await tx.doc(Cache, ROOT_CONVERSATION_ID)
+        cache.passes.push({
+          key,
+          command: trimmed,
+          node,
+          prefix: head.prefix,
+          commit: head.commit,
+          at: Date.now(),
+          ms: Math.max(0, Math.round(result.ms)),
+          run: result.run,
+          log: result.log,
+          tail: result.tail,
+          cwd,
+        })
+        cache.passes.splice(0, cache.passes.length - recentPasses)
+      }, ctx)
+    },
+  })
   const directory = join(host.home, 'tester')
   const startedHere = (name: string) => name.startsWith(`${process.pid}-`)
   host.onOpen(() =>
@@ -223,7 +291,6 @@ export default function tester(
     cwd: string,
     signal: AbortSignal,
     idleMs: number,
-    pytest: boolean,
   ): Promise<Omit<Result, 'ms' | 'note'> & { notes: (string | undefined)[] }> {
     const log = logOf(run)
     const idle = new AbortController()
@@ -235,7 +302,6 @@ export default function tester(
     let tail = ''
     let partial = ''
     const failed = new Set<string>()
-    let counts: ReturnType<typeof pytestSummary>
     let exitCode = 1
     const again = existsSync(log)
       ? 'Ultimate restarted during the run; the command ran again from the start.'
@@ -254,11 +320,6 @@ export default function tester(
         for (const line of lines) {
           const plain = stripVTControlCharacters(line).trim()
           if (failureLine.test(plain)) failed.add(plain.slice(0, 300))
-          if (!pytest) continue
-          const failedLine = /^(?:FAILED|ERROR) (.+)/.exec(plain)
-          if (failedLine) failed.add(plain.slice(0, 300))
-          const counted = pytestSummary(plain)
-          if (counted) counts = counted
         }
       }
       silent()
@@ -296,7 +357,7 @@ export default function tester(
       log,
       failed: [...failed].slice(0, 20),
       tail: logFailed ? `${lastLines}\n${logFailed}`.trim() : lastLines,
-      notes: [again, stalled, logFailed, counts && `pytest: ${describeCounts(counts)}`],
+      notes: [again, stalled, logFailed],
     }
   }
 
@@ -377,7 +438,6 @@ export default function tester(
           input.cwd,
           runtime.signal,
           (typeof idleTimeout === 'number' ? idleTimeout : defaultIdleTimeoutSeconds) * 1000,
-          pytestCommand(input.command),
         )
         const result: Result = { ...measured, ms: Date.now() - task.startedAt! }
         const after =
@@ -487,7 +547,7 @@ export default function tester(
       const asked = testCommand(raw.trim())
       if (!asked)
         throw new Error(
-          `\`test\` runs only test commands (pnpm test, vitest, vp test, node --test, node scripts/test.ts, pytest, python -m pytest); run \`${raw.trim()}\` with bash.`,
+          `\`test\` runs only test commands (pnpm test, vitest, vp test, node --test, node scripts/test.ts); run \`${raw.trim()}\` with bash.`,
         )
       if (!asked.alone) throw new Error(notAlone)
       if (!api.env) throw new Error('No execution environment is configured')
@@ -505,9 +565,7 @@ export default function tester(
         )
       })
       const node = process.version
-      const key = createHash('sha256')
-        .update(JSON.stringify([tree, prefix, command, node]))
-        .digest('hex')
+      const key = cacheKey(tree, prefix, command, node)
       const me = api.conversationId
       const { task, joined } = await api.commit(async (tx) => {
         const runs = await tx.doc(Runs, ROOT_CONVERSATION_ID)

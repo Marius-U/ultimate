@@ -3,8 +3,7 @@ Runs an agent's tests as a durable background run and delivers the result as its
 ## The `test` tool
 
 `test { command, wait? }` takes one test command (`pnpm|npm|yarn|bun test`, `test:*`, `run test[:*]`, `vitest`,
-`vp test`, `node --test`, `node scripts/test.ts`, `pytest` and
-`python|python3|<path to interpreter> -m pytest`), optionally behind `timeout`/`env`-style wrappers or `VAR=x`
+`vp test`, `node --test`, `node scripts/test.ts`), optionally behind `timeout`/`env`-style wrappers or `VAR=x`
 assignments, with no `&&`, `;`, pipes, redirects or substitutions; anything else is refused with what to do instead. One
 `cd <dir> && ` in front is accepted when `<dir>` is the top of a Git checkout inside the project folder or the caller's
 working directory, such as a nested repository the project ignores; the command then runs and is keyed there. It starts a
@@ -13,8 +12,7 @@ working directory, such as a nested repository the project ignores; the command 
 the command; each waiting conversation still gets the result exactly once.
 
 The result is a `tester.result` input (`whenBusy: 'steer'`, one per run and conversation): passed or failed, the
-exit code, the log path, up to 20 failing test lines and the log's last lines. For pytest the failing lines are the
-run's `FAILED`/`ERROR` lines and a note reports the summary line's counts (`pytest: 2 failed, 3 passed, 1 skipped`). Concluded conversations get nothing.
+exit code, the log path, up to 20 failing test lines and the log's last lines. Concluded conversations get nothing.
 Its `ms` counts from the run's first start, so it matches the run card; when a restart ran the command again, a note
 says so. Without `wait` the tool returns at once. With `wait: true` it blocks until the run ends or a steering
 message arrives; a run still going then returns its id, time so far, log path and last lines, and the result still
@@ -35,6 +33,10 @@ and Node version at commit C is also reused when `<select> C` prints a selection
 files ("reused: no affected tests since C"). Ultimate's own is `node scripts/test.ts affected --list --json`. A
 failing selector means a fresh run, with its reason in the result. Only passes are kept: the last 100, in
 `tester.cache` on the root.
+
+The extension also provides `workspaces.check-cache` (`CheckCache` in `extensions/workspaces/api.ts`), so lander checks
+on a clean integration checkout reuse exact-tree passes whose snapshot descends from the landing's `base` commit (preventing
+revert false hits), and clean lander passes are recorded back into `tester.cache` for later `test` runs and retries.
 
 ## Bash refusal and overrides
 

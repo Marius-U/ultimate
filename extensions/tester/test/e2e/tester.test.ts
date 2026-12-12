@@ -178,32 +178,6 @@ it('does not cache a pass whose files changed during the run, so a repeat runs a
   expect(await logs(server)).toHaveLength(2)
 })
 
-it('parses a pytest run: the summary counts as a note, FAILED lines as the failing tests', async () => {
-  const server = await boot()
-  const id = await create(server)
-  await writeFile(
-    join(project, 'pytest'),
-    [
-      '#!/bin/sh',
-      "echo 'FAILED tests/test_a.py::test_one - AssertionError: nope'",
-      "echo '============================= short test summary info =============================='",
-      "echo 'FAILED tests/test_a.py::test_one - AssertionError: nope'",
-      "echo 'ERROR tests/test_b.py::setup - FileNotFoundError'",
-      "echo '2 failed, 3 passed, 1 skipped, 1 error in 0.12s'",
-      'exit 1',
-    ].join('\n'),
-    { mode: 0o755 },
-  )
-  await callTest(server, id, './pytest tests/')
-  const [result] = await delivered(server, id, 1)
-  expect(result.data.status).toBe('failed')
-  expect(result.data.failed).toEqual([
-    'FAILED tests/test_a.py::test_one - AssertionError: nope',
-    'ERROR tests/test_b.py::setup - FileNotFoundError',
-  ])
-  expect(result.data.note).toContain('pytest: 2 failed, 1 error, 3 passed, 1 skipped')
-})
-
 const lastToolResult = async (server: Server, conversation: ConversationId) => {
   const handle = (await server.harness.conversation(conversation, context))!
   const result = (await handle.context(context)).entries
