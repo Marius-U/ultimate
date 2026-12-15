@@ -114,6 +114,12 @@ it.concurrent('persists channel switches, guards migrations pre-switch, hands gu
   const home = await temp()
   const root = await sourceCopy(home)
   await rm(join(root, '.ultimate/settings.json'))
+  // Pin the clone's version: the update state reports it from package.json, and the release below bumps it.
+  const source = await readFile(join(root, 'package.json'), 'utf8')
+  await writeFile(
+    join(root, 'package.json'),
+    source.replace(/"version": "[^"]+"/, '"version": "2026.12.0"'),
+  )
   await git(root, 'init', '-q', '-b', 'main')
   await git(root, 'add', '-A')
   await commit(root, '-m', 'base')
